@@ -120,6 +120,7 @@ $udp.Send($p, $p.Length, "localhost", 9876)
 - **Sıra kontrolü ve yazma tek adımda.** Son ölçüm Redis'te sensör başına bir hash olarak tutulur. Sıra numarası karşılaştırması, yazma ve TTL bir Lua script'iyle Redis içinde atomik olarak yapılır; böylece eski, tekrar eden ya da sırası karışmış paketler, birden fazla servis örneğinde bile güncel değerin üzerine yazamaz. 10 saniyelik TTL hem "sessiz sensör" durumunu hem de yeniden başlayan sensörün kabul edilmesini sağlar.
 - **Ölçümler Kafka üzerinden dağıtılır.** UDP'den gelen ölçüm çözüldükten sonra `sensor-measurements` topic'ine yazılır; Redis'e son değeri yazma işi bu topic'i okuyan bir tüketiciye taşındığı için ağ thread'i Redis'i beklemez. Mesaj anahtarı `sensorId` olduğundan bir sensörün ölçümleri her zaman aynı partition'a düşer ve sırası korunur. Çözülemeyen mesajlar (poison pill) birkaç denemeden sonra `sensor-measurements-dlt` topic'ine aktarılır; tüketici takılıp kalmaz. Topic'ler otomatik oluşturulmaz, kodda tanımlanır.
 - **Alarm servisi ayrı bir bounded context.** Alarm servisi, sensör servisinin sınıflarını kullanmaz; yalnızca Kafka'daki mesaj sözleşmesini bilir. Gelen mesaj sınırda kendi `Reading` modeline çevrilir (anti-corruption layer). Alarm kuralları framework'ten bağımsız bir domain sınıfında (`SensorAlarmState`) yaşar ve birim testleriyle (TDD) geliştirildi; Kafka, depolama ve yayın işleri port/adapter ayrımıyla domain'in dışında tutulur. Alarm yalnızca durum değiştiğinde olay üretir (`AlarmRaised`, `AlarmCleared`); tekrar eden ve sırası karışmış ölçümler sıra numarasıyla elenir.
+- **Histerezis ile alarm dalgalanması önlenir.** Değer eşiğin hemen çevresinde gezinirken alarmın sürekli açılıp kapanmaması (flapping) için alarm, eşik aşıldığında açılır ama ancak değer histerezis bandının dışına çıktığında kapanır (ör. üst eşik 50, histerezis 1 ise alarm 49'un altında kapanır). Histerezis eşikle birlikte tek bir değer nesnesinde (`Threshold`) tutulur ve bant genişliğinin yarısından küçük olmak zorundadır; sınır değerleri testlerle sabitlenmiştir.
 - **Sessizlik kuralı olay zamanıyla ölçülür.** ICD'deki "10 saniye sessizlikten sonra küçük sıra numarası kabul edilir" kuralı, alarm servisinde ölçümlerin kendi zaman damgalarına göre uygulanır. Böylece servis kapalıyken biriken mesajlar sonradan hızla işlenirken kural yanlış tetiklenmez ve testler saat taklidine gerek duymaz. Sınır değeri (tam 10 saniye) testle sabitlenmiştir.
 - **Simülatör sunucudan bağımsız.** Simülatör, sunucunun kodunu kullanmadan yalnızca ICD'ye göre yazılmıştır ve ICD'deki örnek pakete karşı kendini doğrular. Bu sayede iki tarafta aynı yanlış anlama birbirini gizleyemez.
 - **CORS yerine proxy.** Geliştirmede arayüz, istekleri Vite proxy üzerinden backend'e iletir; arayüz kodunda backend adresi yer almaz.
@@ -129,8 +130,7 @@ $udp.Send($p, $p.Length, "localhost", 9876)
 - **UDP ile gelen `sensorId` doğrulanmıyor.** Veritabanında olmayan ya da pasif bir sensörün verisi de kabul ediliyor.
 - **Arayüz son değeri 2 saniyede bir sorgulayarak (polling) alıyor.** WebSocket aşamasında sunucudan itme (push) yöntemine geçilecek.
 - **Alarm durumu bellekte tutuluyor.** Alarm servisi yeniden başlarsa sensörlerin alarm durumu kaybolur; o sırada açık olan bir alarm için `AlarmCleared` olayı hiç üretilmeyebilir. Kalıcı durum (ve olayların güvenilir yayını) sonraki adımda ele alınacak.
-- **Histerezis yok.** Değer eşiğin hemen çevresinde dalgalanırsa alarm sürekli açılıp kapanır (flapping). Açılma ve kapanma için ayrı eşikler eklenecek.
-- **Eşik sabit.** Tüm sensörler için tek bir eşik (0–50) kodda tanımlı; sensör tipine göre eşik henüz yok.
+- **Eşik sabit.** Tüm sensörler için tek bir eşik (0–50, histerezis 1) kodda tanımlı; sensör tipine göre eşik henüz yok.
 - **Sessizlik iki serviste farklı saatle ölçülüyor.** Sensör servisi sessizliği Redis TTL'iyle (alıcının saatiyle), alarm servisi ölçümlerin zaman damgasıyla ölçer. Kafka'daki birikmiş mesajlar sonradan işlenirken iki servis yeniden başlayan bir sensör hakkında farklı karar verebilir.
 - **Sensör saatine güveniliyor.** Yeniden başlayan bir sensörün saati geri giderse alarm servisi bunu yeniden başlama olarak algılamaz; sensörün paketleri, sıra numarası eski değeri geçene kadar atılır.
 - **Alarm servisinin uygulama bağlamı testi gerçek Kafka'ya bağlanıyor.** Testcontainers'a geçirilecek.
@@ -145,7 +145,8 @@ $udp.Send($p, $p.Length, "localhost", 9876)
 - [x] Sensörlerden UDP ile veri alımı (Netty), son durum için Redis
 - [x] Kafka ile ölçüm yayını, hatalı mesajlar için dead letter topic
 - [x] Alarm servisi: eşik kuralları, tekrar/sıra/yeniden başlama kontrolü
-- [ ] Alarm olaylarının Kafka'ya yayını, kalıcı alarm durumu, histerezis
+- [x] Alarmlarda histerezis
+- [ ] Alarm olaylarının Kafka'ya yayını, kalıcı alarm durumu
 - [ ] WebSocket ile canlı izleme ekranı
 - [ ] Elasticsearch ile sensör olaylarında arama
 - [ ] CI (GitHub Actions), SonarQube ile kod kalitesi analizi
