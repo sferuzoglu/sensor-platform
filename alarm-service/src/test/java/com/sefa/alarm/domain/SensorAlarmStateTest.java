@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 public class SensorAlarmStateTest {
 
+    private static final Threshold HYSTERESIS_THRESHOLD = new Threshold(0, 50, 2);
     private static final long SENSOR_ID = 1;
     private static final Instant TS = Instant.parse("2026-01-01T00:00:00Z");
     private static final Threshold THRESHOLD = new Threshold(0, 50);
@@ -131,6 +132,102 @@ public class SensorAlarmStateTest {
         events = state.evaluate(reading(1, 60, TS.plusSeconds(10)), THRESHOLD);
 
         assertEquals(List.of(new AlarmRaised(SENSOR_ID, AlarmCondition.HIGH, 60.0, TS.plusSeconds(10))), events);
+    }
+
+    @Test
+    void high_alarm_stays_raised_inside_hysteresis_band() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(reading(1, 60), HYSTERESIS_THRESHOLD);
+
+        events = state.evaluate(reading(2, 49), HYSTERESIS_THRESHOLD);
+
+        assertEquals(List.of(), events);
+    }
+
+    @Test
+    void high_alarm_stays_raised_at_clear_limit() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(reading(1, 60), HYSTERESIS_THRESHOLD);
+
+        events = state.evaluate(reading(2, 48), HYSTERESIS_THRESHOLD);
+
+        assertEquals(List.of(), events);
+    }
+
+    @Test
+    void high_alarm_clears_below_hysteresis_band() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(reading(1, 60), HYSTERESIS_THRESHOLD);
+
+        events = state.evaluate(reading(2, 47.9), HYSTERESIS_THRESHOLD);
+
+        assertEquals(List.of(new AlarmCleared(SENSOR_ID, AlarmCondition.HIGH, TS)), events);
+    }
+
+    @Test
+    void low_alarm_stays_raised_inside_hysteresis_band() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(reading(1, -10), HYSTERESIS_THRESHOLD);
+
+        events = state.evaluate(reading(2, 1), HYSTERESIS_THRESHOLD);
+
+        assertEquals(List.of(), events);
+    }
+
+    @Test
+    void low_alarm_stays_raised_at_clear_limit() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(reading(1, -10), HYSTERESIS_THRESHOLD);
+
+        events = state.evaluate(reading(2, 2), HYSTERESIS_THRESHOLD);
+
+        assertEquals(List.of(), events);
+    }
+
+    @Test
+    void low_alarm_clears_above_hysteresis_band() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(reading(1, -10), HYSTERESIS_THRESHOLD);
+
+        events = state.evaluate(reading(2, 2.1), HYSTERESIS_THRESHOLD);
+
+        assertEquals(List.of(new AlarmCleared(SENSOR_ID, AlarmCondition.LOW, TS)), events);
+    }
+
+    @Test
+    void high_alarm_clears_when_value_falls_into_low_edge() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(reading(1, 60), HYSTERESIS_THRESHOLD);
+
+        events = state.evaluate(reading(2, 1), HYSTERESIS_THRESHOLD);
+
+        assertEquals(List.of(new AlarmCleared(SENSOR_ID, AlarmCondition.HIGH, TS)), events);
+    }
+
+    @Test
+    void invalid_clears_when_value_is_inside_hysteresis_edge() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(reading(1, Double.NaN), HYSTERESIS_THRESHOLD);
+
+        events = state.evaluate(reading(2, 49), HYSTERESIS_THRESHOLD);
+
+        assertEquals(List.of(new AlarmCleared(SENSOR_ID, AlarmCondition.INVALID, TS)), events);
     }
 
     private Reading reading(long sequence, double value) {

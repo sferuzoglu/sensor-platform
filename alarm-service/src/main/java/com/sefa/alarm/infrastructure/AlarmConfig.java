@@ -11,6 +11,6 @@ public class AlarmConfig {
     @Bean
     Threshold threshold() {
 
-        return new Threshold(0, 50);
+        return new Threshold(0, 50, 1);
     }
 }

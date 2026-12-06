@@ -46,6 +46,12 @@ public class SensorAlarmState {
         } else if (value < threshold.low()) {
 
             newCondition = AlarmCondition.LOW;
+        } else if (condition == AlarmCondition.LOW && (value <= threshold.low() + threshold.hysteresis())) {
+
+            newCondition = AlarmCondition.LOW;
+        } else if (condition == AlarmCondition.HIGH && (value >= threshold.high() - threshold.hysteresis())) {
+
+            newCondition = AlarmCondition.HIGH;
         } else {
 
             newCondition = AlarmCondition.NORMAL;

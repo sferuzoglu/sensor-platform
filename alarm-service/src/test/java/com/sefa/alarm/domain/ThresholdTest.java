@@ -15,7 +15,7 @@ public class ThresholdTest {
     }
 
     @Test
-    void nan_is_rejected() {
+    void nan_bound_is_rejected() {
 
         assertThrows(IllegalArgumentException.class, () -> new Threshold(Double.NaN, 10));
     }
@@ -32,6 +32,32 @@ public class ThresholdTest {
     void low_greater_than_high_is_rejected() {
 
         assertThrows(IllegalArgumentException.class, () -> new Threshold(50, 10));
+    }
+
+    @Test
+    void negative_hysteresis_is_rejected() {
+
+        assertThrows(IllegalArgumentException.class, () -> new Threshold(0, 50, -20));
+    }
+
+    @Test
+    void nan_hysteresis_is_rejected() {
+
+        assertThrows(IllegalArgumentException.class, () -> new Threshold(0, 50, Double.NaN));
+    }
+
+    @Test
+    void hysteresis_of_half_the_band_is_rejected() {
+
+        assertThrows(IllegalArgumentException.class, () -> new Threshold(0, 50, 25));
+    }
+
+    @Test
+    void valid_threshold_with_hysteresis_is_created() {
+
+        Threshold threshold = assertDoesNotThrow(() -> new Threshold(0, 50, 2));
+
+        assertEquals(2, threshold.hysteresis());
     }
 
 }
