@@ -1,7 +1,7 @@
 # Sensör Platformu
 
 Spring Boot ve React öğrenmek amacıyla sıfırdan geliştirdiğim bir sensör yönetim uygulaması.
-Sensörler arayüzden eklenir, listelenir, pasifleştirilir ve silinir. Sensörlerin UDP ile gönderdiği ölçümler alınır; her sensörün son değeri ve çevrimiçi durumu arayüzde gösterilir. Proje adım adım genişlemeye devam ediyor (bkz. [Yol haritası](#yol-haritası)).
+Sensörler arayüzden eklenir, listelenir, pasifleştirilir ve silinir. Sensörlerin UDP ile gönderdiği ölçümler alınır; her sensörün son değeri ve çevrimiçi durumu arayüzde gösterilir. Ölçümler Kafka üzerinden ayrı bir alarm servisine de akar; alarm servisi eşik aşımlarında alarm olayları üretir. Proje adım adım genişlemeye devam ediyor (bkz. [Yol haritası](#yol-haritası)).
 
 ## Teknolojiler
 
@@ -9,6 +9,7 @@ Sensörler arayüzden eklenir, listelenir, pasifleştirilir ve silinir. Sensörl
 |---|---|
 | Backend | Java 21, Spring Boot 4, Spring Data JPA (Hibernate), Bean Validation, Spring Boot Actuator, Netty (UDP) |
 | Veritabanı | PostgreSQL 16, Flyway, Redis 7 (son durum) |
+| Mesajlaşma | Apache Kafka 4 (KRaft), Spring Kafka |
 | Test | JUnit 5, Mockito, Testcontainers, MockMvc |
 | Frontend | React 19, TypeScript, Vite, MUI |
 | Altyapı | Docker (multi-stage build), Docker Compose |
@@ -16,11 +17,12 @@ Sensörler arayüzden eklenir, listelenir, pasifleştirilir ve silinir. Sensörl
 ## Proje yapısı
 
 ```
-├─ docker-compose.yml   PostgreSQL + Redis + sensor-service
+├─ docker-compose.yml   PostgreSQL + Redis + Kafka + sensor-service
 ├─ simulator/           UDP sensör simülatörü (tek dosya, bağımlılıksız)
 ├─ docs/protocol.md     Sensör UDP protokolü (ICD)
 ├─ sensor.http          Elle API testleri (VS Code REST Client)
 ├─ sensor-service/      Spring Boot REST API + UDP veri alımı
+├─ alarm-service/       Kafka'dan ölçüm okuyup alarm üreten servis
 └─ frontend/            React + TypeScript arayüz
 ```
 
@@ -42,7 +44,7 @@ npm run dev
 
 ```bash
 # 1) Sadece altyapı (Docker'daki backend çalışıyorsa önce: docker compose stop sensor-service)
-docker compose up -d postgres redis
+docker compose up -d postgres redis kafka
 
 # 2) Backend  →  http://localhost:8080
 cd sensor-service
@@ -50,6 +52,15 @@ mvn spring-boot:run
 
 # 3) Frontend: Seçenek A'daki gibi
 ```
+
+Alarm servisi henüz Docker Compose'a eklenmedi; yerelde çalıştırılır ve Kafka'ya `localhost:9094` üzerinden bağlanır:
+
+```bash
+cd alarm-service
+mvn spring-boot:run   # →  http://localhost:8081
+```
+
+Alarm olayları şimdilik alarm servisinin loguna yazılır.
 
 Sensör verisi göndermek için (repo kökünden, PowerShell):
 
@@ -59,11 +70,14 @@ java simulator/SensorSimulator.java --sensors ((Invoke-RestMethod http://localho
 
 Simülatör kayıp, tekrar, sıra karışması, bozuk paket ve yeniden başlama senaryolarını da üretebilir; seçenekler dosyanın başında açıklanmıştır.
 
-Testler (Docker açık olmalı; testler kendi PostgreSQL ve Redis konteynerlerini başlatır):
+Testler (Docker açık olmalı; sensor-service testleri kendi PostgreSQL, Redis ve Kafka konteynerlerini başlatır):
 
 ```bash
 cd sensor-service
 mvn test
+
+cd alarm-service
+mvn test   # uygulama bağlamı testi için Kafka ayakta olmalı (bkz. Bilinen sınırlar)
 ```
 
 ## API
@@ -104,14 +118,22 @@ $udp.Send($p, $p.Length, "localhost", 9876)
 - **Yapılandırma ortam değişkeniyle.** Aynı Docker imajı her ortamda çalışır; veritabanı adresi imaja gömülmez, `SPRING_DATASOURCE_URL` ile dışarıdan verilir. Backend, PostgreSQL'in healthcheck'i geçmesini bekleyerek başlar. Konteyner root olmayan bir kullanıcıyla çalışır; uygulama kendi jar dosyasını değiştiremez.
 - **Protokol çözümü ağ katmanından ayrı.** `PacketCodec` başlığı doğrular ve mesaj tipine göre ilgili çözücüyü seçer; Netty'ye bağımlı değildir ve ağ olmadan birim testiyle doğrulanır. Yeni bir mesaj tipi, yalnızca yeni bir `PayloadDecoder` bileşeni yazılarak eklenir. Bozuk paketler loglanıp atılır, sunucu çalışmaya devam eder.
 - **Sıra kontrolü ve yazma tek adımda.** Son ölçüm Redis'te sensör başına bir hash olarak tutulur. Sıra numarası karşılaştırması, yazma ve TTL bir Lua script'iyle Redis içinde atomik olarak yapılır; böylece eski, tekrar eden ya da sırası karışmış paketler, birden fazla servis örneğinde bile güncel değerin üzerine yazamaz. 10 saniyelik TTL hem "sessiz sensör" durumunu hem de yeniden başlayan sensörün kabul edilmesini sağlar.
+- **Ölçümler Kafka üzerinden dağıtılır.** UDP'den gelen ölçüm çözüldükten sonra `sensor-measurements` topic'ine yazılır; Redis'e son değeri yazma işi bu topic'i okuyan bir tüketiciye taşındığı için ağ thread'i Redis'i beklemez. Mesaj anahtarı `sensorId` olduğundan bir sensörün ölçümleri her zaman aynı partition'a düşer ve sırası korunur. Çözülemeyen mesajlar (poison pill) birkaç denemeden sonra `sensor-measurements-dlt` topic'ine aktarılır; tüketici takılıp kalmaz. Topic'ler otomatik oluşturulmaz, kodda tanımlanır.
+- **Alarm servisi ayrı bir bounded context.** Alarm servisi, sensör servisinin sınıflarını kullanmaz; yalnızca Kafka'daki mesaj sözleşmesini bilir. Gelen mesaj sınırda kendi `Reading` modeline çevrilir (anti-corruption layer). Alarm kuralları framework'ten bağımsız bir domain sınıfında (`SensorAlarmState`) yaşar ve birim testleriyle (TDD) geliştirildi; Kafka, depolama ve yayın işleri port/adapter ayrımıyla domain'in dışında tutulur. Alarm yalnızca durum değiştiğinde olay üretir (`AlarmRaised`, `AlarmCleared`); tekrar eden ve sırası karışmış ölçümler sıra numarasıyla elenir.
+- **Sessizlik kuralı olay zamanıyla ölçülür.** ICD'deki "10 saniye sessizlikten sonra küçük sıra numarası kabul edilir" kuralı, alarm servisinde ölçümlerin kendi zaman damgalarına göre uygulanır. Böylece servis kapalıyken biriken mesajlar sonradan hızla işlenirken kural yanlış tetiklenmez ve testler saat taklidine gerek duymaz. Sınır değeri (tam 10 saniye) testle sabitlenmiştir.
 - **Simülatör sunucudan bağımsız.** Simülatör, sunucunun kodunu kullanmadan yalnızca ICD'ye göre yazılmıştır ve ICD'deki örnek pakete karşı kendini doğrular. Bu sayede iki tarafta aynı yanlış anlama birbirini gizleyemez.
 - **CORS yerine proxy.** Geliştirmede arayüz, istekleri Vite proxy üzerinden backend'e iletir; arayüz kodunda backend adresi yer almaz.
 
 ## Bilinen sınırlar
 
-- **Redis yazma işlemi Netty event loop thread'inde, senkron yapılıyor.** Yüksek paket hızında ya da Redis yavaşladığında UDP okumayı geciktirir. Etkisi 500 ms komut zaman aşımıyla sınırlandırıldı; Kafka aşamasında ölçümler asenkron olarak Kafka'ya gönderilecek ve Redis yazma işi tüketici tarafına taşınacak.
 - **UDP ile gelen `sensorId` doğrulanmıyor.** Veritabanında olmayan ya da pasif bir sensörün verisi de kabul ediliyor.
 - **Arayüz son değeri 2 saniyede bir sorgulayarak (polling) alıyor.** WebSocket aşamasında sunucudan itme (push) yöntemine geçilecek.
+- **Alarm durumu bellekte tutuluyor.** Alarm servisi yeniden başlarsa sensörlerin alarm durumu kaybolur; o sırada açık olan bir alarm için `AlarmCleared` olayı hiç üretilmeyebilir. Kalıcı durum (ve olayların güvenilir yayını) sonraki adımda ele alınacak.
+- **Histerezis yok.** Değer eşiğin hemen çevresinde dalgalanırsa alarm sürekli açılıp kapanır (flapping). Açılma ve kapanma için ayrı eşikler eklenecek.
+- **Eşik sabit.** Tüm sensörler için tek bir eşik (0–50) kodda tanımlı; sensör tipine göre eşik henüz yok.
+- **Sessizlik iki serviste farklı saatle ölçülüyor.** Sensör servisi sessizliği Redis TTL'iyle (alıcının saatiyle), alarm servisi ölçümlerin zaman damgasıyla ölçer. Kafka'daki birikmiş mesajlar sonradan işlenirken iki servis yeniden başlayan bir sensör hakkında farklı karar verebilir.
+- **Sensör saatine güveniliyor.** Yeniden başlayan bir sensörün saati geri giderse alarm servisi bunu yeniden başlama olarak algılamaz; sensörün paketleri, sıra numarası eski değeri geçene kadar atılır.
+- **Alarm servisinin uygulama bağlamı testi gerçek Kafka'ya bağlanıyor.** Testcontainers'a geçirilecek.
 
 ## Yol haritası
 
@@ -121,7 +143,9 @@ $udp.Send($p, $p.Length, "localhost", 9876)
 - [x] Sensör ekleme formu
 - [x] Servisin Docker imajı
 - [x] Sensörlerden UDP ile veri alımı (Netty), son durum için Redis
-- [ ] Kafka ile olay yayını ve ayrı bir alarm servisi
+- [x] Kafka ile ölçüm yayını, hatalı mesajlar için dead letter topic
+- [x] Alarm servisi: eşik kuralları, tekrar/sıra/yeniden başlama kontrolü
+- [ ] Alarm olaylarının Kafka'ya yayını, kalıcı alarm durumu, histerezis
 - [ ] WebSocket ile canlı izleme ekranı
 - [ ] Elasticsearch ile sensör olaylarında arama
 - [ ] CI (GitHub Actions), SonarQube ile kod kalitesi analizi
