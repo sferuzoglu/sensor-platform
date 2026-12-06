@@ -1,13 +1,18 @@
 package com.sefa.alarm.domain;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
 public class SensorAlarmState {
 
+    private static final Duration SILENCE = Duration.ofSeconds(10);
+
     private final long sensorId;
     private AlarmCondition condition = AlarmCondition.NORMAL;
     private long lastSequence = -1;
+    private Instant lastTimestamp;
 
     public SensorAlarmState(long sensorId) {
 
@@ -18,14 +23,17 @@ public class SensorAlarmState {
 
         List<AlarmEvent> eventList = new ArrayList<>();
 
-        if (reading.sequence() <= lastSequence) {
+        boolean silenceElapsed = lastTimestamp != null && !reading.timestamp().isBefore(lastTimestamp.plus(SILENCE));
+
+        if (reading.sequence() <= lastSequence && !silenceElapsed) {
 
             return eventList;
         }
 
-        AlarmCondition newCondition = null;
+        AlarmCondition newCondition;
 
         lastSequence = reading.sequence();
+        lastTimestamp = reading.timestamp();
 
         double value = reading.value();
 

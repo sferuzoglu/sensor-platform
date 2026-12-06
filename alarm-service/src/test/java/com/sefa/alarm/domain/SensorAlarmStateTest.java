@@ -95,8 +95,51 @@ public class SensorAlarmStateTest {
                 new AlarmRaised(SENSOR_ID, AlarmCondition.LOW, -10, TS)), events);
     }
 
+    @Test
+    void restart_after_silence_is_accepted() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(reading(100, 25, TS), THRESHOLD);
+
+        assertEquals(List.of(), events);
+
+        events = state.evaluate(reading(1, 60, TS.plusSeconds(11)), THRESHOLD);
+
+        assertEquals(List.of(new AlarmRaised(SENSOR_ID, AlarmCondition.HIGH, 60.0, TS.plusSeconds(11))), events);
+    }
+
+    @Test
+    void smaller_sequence_within_silence_is_ignored() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(reading(100, 25, TS), THRESHOLD);
+
+        events = state.evaluate(reading(1, 60, TS.plusSeconds(5)), THRESHOLD);
+
+        assertEquals(List.of(), events);
+    }
+
+    @Test
+    void restart_exactly_at_silence_limit_is_accepted() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(reading(100, 25, TS), THRESHOLD);
+
+        events = state.evaluate(reading(1, 60, TS.plusSeconds(10)), THRESHOLD);
+
+        assertEquals(List.of(new AlarmRaised(SENSOR_ID, AlarmCondition.HIGH, 60.0, TS.plusSeconds(10))), events);
+    }
+
     private Reading reading(long sequence, double value) {
 
-        return new Reading(SENSOR_ID, sequence, TS, value);
+        return reading(sequence, value, TS);
+    }
+
+    private Reading reading(long sequence, double value, Instant timestamp) {
+
+        return new Reading(SENSOR_ID, sequence, timestamp, value);
     }
 }
