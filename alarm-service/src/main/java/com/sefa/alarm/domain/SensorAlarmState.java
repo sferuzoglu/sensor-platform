@@ -58,4 +58,8 @@ public class SensorAlarmState {
 
         return eventList;
     }
+
+    public long getSensorId() {
+        return sensorId;
+    }
 }
