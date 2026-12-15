@@ -109,6 +109,30 @@ public class LatestMeasurementStoreTest {
         assertTrue(opt.isEmpty());
     }
 
+    @Test
+    void higher_boot_counter_is_accepted_with_lower_sequence() {
+
+        assertTrue(store.save(measurement(1, 500)));
+
+        assertTrue(store.save(measurement(2, 1)));
+    }
+
+    @Test
+    void lower_boot_counter_is_rejected() {
+
+        assertTrue(store.save(measurement(2, 1)));
+
+        assertFalse(store.save(measurement(1, 500)));
+    }
+
+    @Test
+    void same_boot_counter_with_lower_sequence_is_rejected() {
+
+        assertTrue(store.save(measurement(2, 10)));
+
+        assertFalse(store.save(measurement(2, 5)));
+    }
+
     private Measurement measurement(long sequence) {
 
         return new Measurement(SENSOR_ID, 1, sequence, TIMESTAMP, VALUE);
