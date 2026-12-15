@@ -88,8 +88,8 @@ Alıcı aşağıdaki durumlarda paketi **reddeder**: paket işlenmez, bir uyarı
   - `bootCounter` kayıtlı değere eşit ve `sequence` kayıtlı değerden büyükse.
 
   Diğer tüm paketler (eski, tekrar eden ya da sırası karışmış) atılır.
-- **Sessizlik kuralı (yedek mekanizma):** Bir sensörden **10 saniye** (10 saniye dahil) boyunca paket gelmezse, gelen ilk paket sıralamaya bakılmadan kabul edilir ve kayıtlı değer bu paketin değeriyle değiştirilir. v2 sensörlerinde yeniden başlama `bootCounter` ile algılandığı için bu kural yalnızca iki durumda devreye girer:
-  - **v1 sensörleri:** `bootCounter` her zaman `0` olduğundan yeniden başlama başka türlü algılanamaz. 10 saniyeden kısa sürede yeniden başlayan bir v1 sensörünün paketleri, sessizlik süresi dolana kadar atılabilir.
+- **Sessizlik kuralı (yedek mekanizma):** Bir sensörden son **kabul edilen** paketten bu yana **10 saniye** (10 saniye dahil) geçmişse, gelen ilk paket sıralamaya bakılmadan kabul edilir ve kayıtlı değer bu paketin değeriyle değiştirilir. Reddedilen (eski görünen) paketler bu süreyi sıfırlamaz; böylece yeniden başladıktan sonra hiç susmadan paket göndermeye devam eden bir sensör de en geç 10 saniye içinde yeniden kabul edilir. v2 sensörlerinde yeniden başlama `bootCounter` ile algılandığı için bu kural yalnızca iki durumda devreye girer:
+  - **v1 sensörleri:** `bootCounter` her zaman `0` olduğundan yeniden başlama başka türlü algılanamaz. Yeniden başlayan bir v1 sensörünün paketleri, sessizlik süresi dolana kadar (en fazla 10 saniye) atılabilir.
   - **Sayacı sıfırlanan v2 sensörleri:** Kalıcı belleği silinen ya da değiştirilen bir sensör `bootCounter` = `1`'den yeniden başlar.
 
   Sessizlik süresinin hangi saatle ölçüleceği (alıcının saati ya da ölçümün `timestamp` alanı) alıcının uygulamasına bırakılmıştır.

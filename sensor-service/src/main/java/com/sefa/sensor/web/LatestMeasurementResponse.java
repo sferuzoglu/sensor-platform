@@ -4,10 +4,10 @@ import java.time.Instant;
 
 import com.sefa.sensor.ingest.Measurement;
 
-public record LatestMeasurementResponse(long sequence, Instant timestamp, double value) {
+public record LatestMeasurementResponse(long bootCounter, long sequence, Instant timestamp, double value) {
 
     public static LatestMeasurementResponse from(Measurement m) {
 
-        return new LatestMeasurementResponse(m.sequence(), m.timestamp(), m.value());
+        return new LatestMeasurementResponse(m.bootCounter(), m.sequence(), m.timestamp(), m.value());
     }
 }

@@ -119,15 +119,16 @@ public class SensorApiIntegrationTest {
         Sensor sensor = sensorRepository
                 .save(new Sensor("station-1", SensorType.HUMIDITY, new GeoLocation(38, 33), true));
 
-        Measurement measurement = new Measurement(sensor.getId(), 1, 1, Instant.parse("2026-01-01T00:00:00Z"), 21.5);
+        Measurement measurement = new Measurement(sensor.getId(), 3, 7, Instant.parse("2026-01-01T00:00:00Z"), 21.5);
 
         assertTrue(store.save(measurement));
 
         mockMvc.perform(get("/api/sensors/" + sensor.getId() + "/latest"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.sequence").value(1))
+                .andExpect(jsonPath("$.sequence").value(7))
                 .andExpect(jsonPath("$.value").value(21.5))
-                .andExpect(jsonPath("$.timestamp").value("2026-01-01T00:00:00Z"));
+                .andExpect(jsonPath("$.timestamp").value("2026-01-01T00:00:00Z"))
+                .andExpect(jsonPath("$.bootCounter").value(3));
     }
 
     @Test

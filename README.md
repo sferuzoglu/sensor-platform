@@ -68,7 +68,7 @@ Sensör verisi göndermek için (repo kökünden, PowerShell):
 java simulator/SensorSimulator.java --sensors ((Invoke-RestMethod http://localhost:8080/api/sensors).id -join ",")
 ```
 
-Simülatör kayıp, tekrar, sıra karışması, bozuk paket ve yeniden başlama senaryolarını da üretebilir; seçenekler dosyanın başında açıklanmıştır.
+Simülatör kayıp, tekrar, sıra karışması, bozuk paket ve yeniden başlama senaryolarını da üretebilir; seçenekler dosyanın başında açıklanmıştır. Varsayılan olarak protokol sürüm 2 paketleri gönderir (`--protocol-version 1` ile eski formatta). Gerçek bir cihazın kalıcı belleği gibi, her sensörün açılış sayacını (`bootCounter`) çalıştırıldığı klasördeki `boot-counters.properties` dosyasında tutar; simülatörü hep aynı klasörden çalıştırın.
 
 Testler (Docker açık olmalı; sensor-service testleri kendi PostgreSQL, Redis ve Kafka konteynerlerini başlatır):
 
@@ -89,19 +89,19 @@ mvn test   # uygulama bağlamı testi için Kafka ayakta olmalı (bkz. Bilinen s
 | `GET` | `/api/sensors/{id}` | Tek sensörü getirir | `404` |
 | `POST` | `/api/sensors/{id}/deactivate` | Sensörü pasifleştirir | `404`, `409` zaten pasif veya eşzamanlı değişiklik |
 | `DELETE` | `/api/sensors/{id}` | Sensörü siler, `204` döner (gövdesiz) | `404` |
-| `GET` | `/api/sensors/{id}/latest` | Son ölçüm (`sequence`, `timestamp`, `value`). Sensör 10 saniyedir veri göndermiyorsa `204` | `404` |
+| `GET` | `/api/sensors/{id}/latest` | Son ölçüm (`bootCounter`, `sequence`, `timestamp`, `value`). Sensör 10 saniyedir veri göndermiyorsa `204` | `404` |
 
 Hata cevapları RFC 9457 `ProblemDetail` formatındadır. Doğrulama hatalarında `errors` alanı, hangi alanın neden reddedildiğini listeler.
 
 ## Sensör verisi (UDP)
 
-Sensörler ölçümlerini **UDP 9876** portuna 31 baytlık ikili paketler olarak gönderir. Paket formatı, doğrulama kuralları ve örnek paket [docs/protocol.md](docs/protocol.md) dosyasındadır.
+Sensörler ölçümlerini **UDP 9876** portuna ikili paketler olarak gönderir: protokol sürüm 2'de 35 bayt. Geçiş dönemi için sürüm 1 paketleri (31 bayt) de kabul edilir. Paket formatı, doğrulama kuralları ve örnek paketler [docs/protocol.md](docs/protocol.md) dosyasındadır.
 
-Elle bir paket göndermek için (PowerShell):
+Elle bir paket (sürüm 2: sensör 42, 3. açılış, sıra numarası 7) göndermek için (PowerShell):
 
 ```powershell
 $udp = New-Object System.Net.Sockets.UdpClient
-$p = [byte[]](0x53,0x46,0x01,0x00,0x01,0x00,0x10,0x00,0x00,0x00,0x2A,0x00,0x00,0x00,0x07,0x00,0x00,0x01,0x9B,0x76,0xDA,0xA8,0x00,0x40,0x35,0x80,0x00,0x00,0x00,0x00,0x00)
+$p = [byte[]](0x53,0x46,0x02,0x00,0x01,0x00,0x10,0x00,0x00,0x00,0x2A,0x00,0x00,0x00,0x03,0x00,0x00,0x00,0x07,0x00,0x00,0x01,0x9B,0x76,0xDA,0xA8,0x00,0x40,0x35,0x80,0x00,0x00,0x00,0x00,0x00)
 $udp.Send($p, $p.Length, "localhost", 9876)
 ```
 
@@ -117,7 +117,8 @@ $udp.Send($p, $p.Length, "localhost", 9876)
 - **Doğrulama istemcide ve sunucuda.** Form, hatalı girdiyi istek atmadan yakalar; asıl kural sunucudadır. Sunucunun döndüğü alan hataları formda ilgili alanın altında, diğer hatalar (ör. `409`) formun üstünde gösterilir. İstek sürerken gönder butonu kilitlenir.
 - **Yapılandırma ortam değişkeniyle.** Aynı Docker imajı her ortamda çalışır; veritabanı adresi imaja gömülmez, `SPRING_DATASOURCE_URL` ile dışarıdan verilir. Backend, PostgreSQL'in healthcheck'i geçmesini bekleyerek başlar. Konteyner root olmayan bir kullanıcıyla çalışır; uygulama kendi jar dosyasını değiştiremez.
 - **Protokol çözümü ağ katmanından ayrı.** `PacketCodec` başlığı doğrular ve mesaj tipine göre ilgili çözücüyü seçer; Netty'ye bağımlı değildir ve ağ olmadan birim testiyle doğrulanır. Yeni bir mesaj tipi, yalnızca yeni bir `PayloadDecoder` bileşeni yazılarak eklenir. Bozuk paketler loglanıp atılır, sunucu çalışmaya devam eder.
-- **Sıra kontrolü ve yazma tek adımda.** Son ölçüm Redis'te sensör başına bir hash olarak tutulur. Sıra numarası karşılaştırması, yazma ve TTL bir Lua script'iyle Redis içinde atomik olarak yapılır; böylece eski, tekrar eden ya da sırası karışmış paketler, birden fazla servis örneğinde bile güncel değerin üzerine yazamaz. 10 saniyelik TTL hem "sessiz sensör" durumunu hem de yeniden başlayan sensörün kabul edilmesini sağlar.
+- **Sıra kontrolü ve yazma tek adımda.** Son ölçüm Redis'te sensör başına bir hash olarak tutulur. `(bootCounter, sequence)` karşılaştırması, yazma ve TTL bir Lua script'iyle Redis içinde atomik olarak yapılır; böylece eski, tekrar eden ya da sırası karışmış paketler, birden fazla servis örneğinde bile güncel değerin üzerine yazamaz. Yeniden başlayan bir sensör, açılış sayacı arttığı için beklemeden kabul edilir. 10 saniyelik TTL "sessiz sensör" durumunu belirler ve sayaç taşımayan sürüm 1 sensörleri için yeniden başlamayı kabul eden yedek mekanizma olarak kalır.
+- **Protokol sürümlemesi.** Sahadaki sensörler aynı anda güncellenemeyeceği için alıcı iki sürümü birlikte kabul eder. Sürüm 1 paketi çözülürken `bootCounter = 0` atanarak sürüm 2 ile aynı iç modele çevrilir (upcasting); uygulamanın geri kalanı tek bir modelle çalışır. Sürüm 2 sayaçları 1'den başladığı için aynı sensörün eski sürüm 1 paketleri yeni paketlerin önüne geçemez. Her iki sürüm de ICD'deki örnek paketlere karşı test edilir.
 - **Ölçümler Kafka üzerinden dağıtılır.** UDP'den gelen ölçüm çözüldükten sonra `sensor-measurements` topic'ine yazılır; Redis'e son değeri yazma işi bu topic'i okuyan bir tüketiciye taşındığı için ağ thread'i Redis'i beklemez. Mesaj anahtarı `sensorId` olduğundan bir sensörün ölçümleri her zaman aynı partition'a düşer ve sırası korunur. Çözülemeyen mesajlar (poison pill) birkaç denemeden sonra `sensor-measurements-dlt` topic'ine aktarılır; tüketici takılıp kalmaz. Topic'ler otomatik oluşturulmaz, kodda tanımlanır.
 - **Alarm servisi ayrı bir bounded context.** Alarm servisi, sensör servisinin sınıflarını kullanmaz; yalnızca Kafka'daki mesaj sözleşmesini bilir. Gelen mesaj sınırda kendi `Reading` modeline çevrilir (anti-corruption layer). Alarm kuralları framework'ten bağımsız bir domain sınıfında (`SensorAlarmState`) yaşar ve birim testleriyle (TDD) geliştirildi; Kafka, depolama ve yayın işleri port/adapter ayrımıyla domain'in dışında tutulur. Alarm yalnızca durum değiştiğinde olay üretir (`AlarmRaised`, `AlarmCleared`); tekrar eden ve sırası karışmış ölçümler sıra numarasıyla elenir.
 - **Histerezis ile alarm dalgalanması önlenir.** Değer eşiğin hemen çevresinde gezinirken alarmın sürekli açılıp kapanmaması (flapping) için alarm, eşik aşıldığında açılır ama ancak değer histerezis bandının dışına çıktığında kapanır (ör. üst eşik 50, histerezis 1 ise alarm 49'un altında kapanır). Histerezis eşikle birlikte tek bir değer nesnesinde (`Threshold`) tutulur ve bant genişliğinin yarısından küçük olmak zorundadır; sınır değerleri testlerle sabitlenmiştir.
