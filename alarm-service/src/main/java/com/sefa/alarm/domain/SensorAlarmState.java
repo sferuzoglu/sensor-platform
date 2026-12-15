@@ -12,6 +12,7 @@ public class SensorAlarmState {
     private final long sensorId;
     private AlarmCondition condition = AlarmCondition.NORMAL;
     private long lastSequence = -1;
+    private long lastBootCounter = -1;
     private Instant lastTimestamp;
 
     public SensorAlarmState(long sensorId) {
@@ -25,7 +26,10 @@ public class SensorAlarmState {
 
         boolean silenceElapsed = lastTimestamp != null && !reading.timestamp().isBefore(lastTimestamp.plus(SILENCE));
 
-        if (reading.sequence() <= lastSequence && !silenceElapsed) {
+        boolean isNewer = reading.bootCounter() > lastBootCounter
+                || (reading.bootCounter() == lastBootCounter && reading.sequence() > lastSequence);
+
+        if (!isNewer && !silenceElapsed) {
 
             return eventList;
         }
@@ -33,6 +37,7 @@ public class SensorAlarmState {
         AlarmCondition newCondition;
 
         lastSequence = reading.sequence();
+        lastBootCounter = reading.bootCounter();
         lastTimestamp = reading.timestamp();
 
         double value = reading.value();

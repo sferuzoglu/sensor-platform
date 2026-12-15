@@ -230,6 +230,42 @@ public class SensorAlarmStateTest {
         assertEquals(List.of(new AlarmCleared(SENSOR_ID, AlarmCondition.INVALID, TS)), events);
     }
 
+    @Test
+    void higher_boot_counter_is_accepted_with_lower_sequence() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(readingFromBoot(1, 500, 25), THRESHOLD);
+
+        events = state.evaluate(readingFromBoot(2, 1, 60), THRESHOLD);
+
+        assertEquals(List.of(new AlarmRaised(SENSOR_ID, AlarmCondition.HIGH, 60.0, TS)), events);
+    }
+
+    @Test
+    void lower_boot_counter_is_rejected() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(readingFromBoot(2, 1, 25), THRESHOLD);
+
+        events = state.evaluate(readingFromBoot(1, 500, 60), THRESHOLD);
+
+        assertEquals(List.of(), events);
+    }
+
+    @Test
+    void lower_boot_counter_is_accepted_after_silence() {
+
+        SensorAlarmState state = new SensorAlarmState(SENSOR_ID);
+
+        List<AlarmEvent> events = state.evaluate(readingFromBoot(5, 100, 25, TS), THRESHOLD);
+
+        events = state.evaluate(readingFromBoot(1, 1, 60, TS.plusSeconds(11)), THRESHOLD);
+
+        assertEquals(List.of(new AlarmRaised(SENSOR_ID, AlarmCondition.HIGH, 60, TS.plusSeconds(11))), events);
+    }
+
     private Reading reading(long sequence, double value) {
 
         return reading(sequence, value, TS);
@@ -237,6 +273,16 @@ public class SensorAlarmStateTest {
 
     private Reading reading(long sequence, double value, Instant timestamp) {
 
-        return new Reading(SENSOR_ID, sequence, timestamp, value);
+        return new Reading(SENSOR_ID, 1, sequence, timestamp, value);
+    }
+
+    private Reading readingFromBoot(long bootCounter, long sequence, double value) {
+
+        return new Reading(SENSOR_ID, bootCounter, sequence, TS, value);
+    }
+
+    private Reading readingFromBoot(long bootCounter, long sequence, double value, Instant timestamp) {
+
+        return new Reading(SENSOR_ID, bootCounter, sequence, timestamp, value);
     }
 }
