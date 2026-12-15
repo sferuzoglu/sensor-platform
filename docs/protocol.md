@@ -75,9 +75,9 @@ Alıcı aşağıdaki durumlarda paketi **reddeder**: paket işlenmez, bir uyarı
 | `magic` ≠ `0x5346` | `Bad magic: 0x1234 (expected 0x5346)` |
 | `version` desteklenmiyor | `Unsupported version: 3 (supported: 1, 2)` |
 | Paket, sürümünün başlık uzunluğundan kısa (v2: 19, v1: 15 bayt) | `Packet too short for version 2: 17 bytes (header is 19)` |
-| v2 paketinde `bootCounter` = `0` | `Invalid boot counter: 0 (must be at least 1 in version 2)` |
 | `messageType` tanımsız | `Unknown message type: 7` |
 | `payloadLength`, tipin gövde boyutuyla uyuşmuyor | `Payload length mismatch for type 1: 20 (expected 16)` |
+| v2 paketinde `bootCounter` = `0` | `Invalid boot counter: 0 (must be at least 1 in version 2)` |
 | Başlıktan sonra kalan bayt sayısı ≠ `payloadLength` (eksik ya da fazla bayt) | `Packet size mismatch: 17 payload bytes received (header says 16)` |
 
 ## 5. Alıcının davranışı

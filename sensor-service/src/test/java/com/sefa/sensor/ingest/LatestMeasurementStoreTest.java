@@ -111,7 +111,12 @@ public class LatestMeasurementStoreTest {
 
     private Measurement measurement(long sequence) {
 
-        return new Measurement(SENSOR_ID, sequence, TIMESTAMP, VALUE);
+        return new Measurement(SENSOR_ID, 1, sequence, TIMESTAMP, VALUE);
+    }
+
+    private Measurement measurement(long bootCounter, long sequence) {
+
+        return new Measurement(SENSOR_ID, bootCounter, sequence, TIMESTAMP, VALUE);
     }
 
 }

@@ -30,7 +30,7 @@ public class MeasurementDecoder implements PayloadDecoder<Measurement> {
 
         double value = payload.getDouble();
 
-        return new Measurement(header.sensorId(), header.sequence(), timestamp, value);
+        return new Measurement(header.sensorId(), header.bootCounter(), header.sequence(), timestamp, value);
     }
 
 }

@@ -29,9 +29,10 @@ public class LatestMeasurementStore {
         String sequenceStr = String.valueOf(measurement.sequence());
         String timestampInMilliSecondStr = String.valueOf(measurement.timestamp().toEpochMilli());
         String valueStr = String.valueOf(measurement.value());
+        String bootCounterStr = String.valueOf(measurement.bootCounter());
 
         Long execute = redisTemplate.execute(SAVE_LATEST, List.of(keyFor(measurement.sensorId())), sequenceStr,
-                timestampInMilliSecondStr, valueStr, "10");
+                timestampInMilliSecondStr, valueStr, bootCounterStr, "10");
 
         return Long.valueOf(1).equals(execute);
     }
@@ -51,10 +52,11 @@ public class LatestMeasurementStore {
         }
 
         String sequence = (String) entries.get("sequence");
+        String bootCounter = (String) entries.get("bootCounter");
         String timestamp = (String) entries.get("timestamp");
         String value = (String) entries.get("value");
 
-        Measurement measurement = new Measurement(sensorId, Long.parseLong(sequence),
+        Measurement measurement = new Measurement(sensorId, Long.parseLong(bootCounter), Long.parseLong(sequence),
                 Instant.ofEpochMilli(Long.parseLong(timestamp)), Double.parseDouble(value));
 
         return Optional.of(measurement);

@@ -119,7 +119,7 @@ public class SensorApiIntegrationTest {
         Sensor sensor = sensorRepository
                 .save(new Sensor("station-1", SensorType.HUMIDITY, new GeoLocation(38, 33), true));
 
-        Measurement measurement = new Measurement(sensor.getId(), 1, Instant.parse("2026-01-01T00:00:00Z"), 21.5);
+        Measurement measurement = new Measurement(sensor.getId(), 1, 1, Instant.parse("2026-01-01T00:00:00Z"), 21.5);
 
         assertTrue(store.save(measurement));
 
