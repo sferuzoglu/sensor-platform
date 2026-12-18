@@ -14,6 +14,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+      
   redis:
     image: redis:7
     ports:
@@ -23,6 +24,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
   kafka:
     image: apache/kafka:4.0.0
     ports:
@@ -49,6 +51,7 @@ services:
       interval: 10s
       timeout: 10s
       retries: 10
+
   sensor-service:
     build: ./sensor-service
     ports:
@@ -63,6 +66,16 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  alarm-service:
+    build: ./alarm-service
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
       kafka:
         condition: service_healthy
 

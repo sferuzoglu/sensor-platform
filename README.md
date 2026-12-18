@@ -17,9 +17,10 @@ Sensörler arayüzden eklenir, listelenir, pasifleştirilir ve silinir. Sensörl
 ## Proje yapısı
 
 ```
-├─ docker-compose.yml   PostgreSQL + Redis + Kafka + sensor-service
+├─ docker-compose.yml   PostgreSQL + Redis + Kafka + sensor-service + alarm-service
 ├─ simulator/           UDP sensör simülatörü (tek dosya, bağımlılıksız)
 ├─ docs/protocol.md     Sensör UDP protokolü (ICD)
+├─ docs/events.md       Alarm olayları sözleşmesi (Kafka)
 ├─ sensor.http          Elle API testleri (VS Code REST Client)
 ├─ sensor-service/      Spring Boot REST API + UDP veri alımı
 ├─ alarm-service/       Kafka'dan ölçüm okuyup alarm üreten servis
@@ -31,7 +32,7 @@ Sensörler arayüzden eklenir, listelenir, pasifleştirilir ve silinir. Sensörl
 **Seçenek A: Backend Docker'da** (gereksinimler: Docker, Node.js)
 
 ```bash
-# 1) Veritabanı + backend  →  http://localhost:8080
+# 1) Altyapı + backend  →  sensor-service http://localhost:8080, alarm-service http://localhost:8081
 docker compose up -d --build
 
 # 2) Frontend →  http://localhost:5173
@@ -43,22 +44,21 @@ npm run dev
 **Seçenek B: Backend yerelde** (geliştirme için; gereksinimler: JDK 21, Maven, Node.js, Docker)
 
 ```bash
-# 1) Sadece altyapı (Docker'daki backend çalışıyorsa önce: docker compose stop sensor-service)
+# 1) Sadece altyapı (Docker'daki servisler çalışıyorsa önce: docker compose stop sensor-service alarm-service)
 docker compose up -d postgres redis kafka
 
-# 2) Backend  →  http://localhost:8080
+# 2) Sensör servisi  →  http://localhost:8080
 cd sensor-service
 mvn spring-boot:run
 
-# 3) Frontend: Seçenek A'daki gibi
-```
-
-Alarm servisi henüz Docker Compose'a eklenmedi; yerelde çalıştırılır ve Kafka'ya `localhost:9094` üzerinden bağlanır:
-
-```bash
+# 3) Alarm servisi (ayrı terminalde)  →  http://localhost:8081
 cd alarm-service
-mvn spring-boot:run   # →  http://localhost:8081
+mvn spring-boot:run
+
+# 4) Frontend: Seçenek A'daki gibi
 ```
+
+Yerelde çalışan servisler Kafka'ya `localhost:9094` (dış listener), Docker'daki servisler `kafka:9092` (iç listener) üzerinden bağlanır.
 
 Alarm olayları `sensor-alarms` topic'ine yazılır (sözleşme: [docs/events.md](docs/events.md)). Topic'i izlemek için:
 
