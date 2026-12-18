@@ -74,14 +74,14 @@ java simulator/SensorSimulator.java --sensors ((Invoke-RestMethod http://localho
 
 Simülatör kayıp, tekrar, sıra karışması, bozuk paket ve yeniden başlama senaryolarını da üretebilir; seçenekler dosyanın başında açıklanmıştır. Varsayılan olarak protokol sürüm 2 paketleri gönderir (`--protocol-version 1` ile eski formatta). Gerçek bir cihazın kalıcı belleği gibi, her sensörün açılış sayacını (`bootCounter`) çalıştırıldığı klasördeki `boot-counters.properties` dosyasında tutar; simülatörü hep aynı klasörden çalıştırın.
 
-Testler (Docker açık olmalı; sensor-service testleri kendi PostgreSQL, Redis ve Kafka konteynerlerini başlatır):
+Testler (Docker açık olmalı; testler kendi konteynerlerini başlatır: sensor-service için PostgreSQL, Redis ve Kafka, alarm-service için Kafka):
 
 ```bash
 cd sensor-service
 mvn test
 
-cd alarm-service
-mvn test   # uygulama bağlamı testi için Kafka ayakta olmalı (bkz. Bilinen sınırlar)
+cd ../alarm-service
+mvn test
 ```
 
 ## API
@@ -140,7 +140,6 @@ $udp.Send($p, $p.Length, "localhost", 9876)
 - **Eşik sabit.** Tüm sensörler için tek bir eşik (0–50, histerezis 1) kodda tanımlı; sensör tipine göre eşik henüz yok.
 - **Sessizlik iki serviste farklı saatle ölçülüyor.** Sensör servisi sessizliği Redis TTL'iyle (alıcının saatiyle), alarm servisi ölçümlerin zaman damgasıyla ölçer. Bu fark yalnızca sessizlik kuralının devreye girdiği yedek durumlarda (sürüm 1 sensörleri, açılış sayacı sıfırlanmış sensörler) önemlidir: Kafka'daki birikmiş mesajlar sonradan işlenirken iki servis böyle bir sensör hakkında farklı karar verebilir.
 - **Yedek durumlarda sensör saatine güveniliyor.** Sürüm 2 sensörlerinde yeniden başlama açılış sayacıyla algılanır. Ancak sürüm 1 sensörlerinde ya da açılış sayacı sıfırlanmış sensörlerde alarm servisi yeniden başlamayı sessizlik kuralıyla, yani ölçümlerin zaman damgasıyla algılar; böyle bir sensörün saati geri giderse sensörün ölçümleri, sıra numarası eski değeri geçene kadar atılır.
-- **Alarm servisinin uygulama bağlamı testi gerçek Kafka'ya bağlanıyor.** Testcontainers'a geçirilecek.
 
 ## Yol haritası
 
