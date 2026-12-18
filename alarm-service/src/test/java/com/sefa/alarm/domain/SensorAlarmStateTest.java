@@ -31,7 +31,7 @@ public class SensorAlarmStateTest {
 
         List<AlarmEvent> events = state.evaluate(reading(1, 60), THRESHOLD);
 
-        assertEquals(List.of(new AlarmRaised(SENSOR_ID, AlarmCondition.HIGH, 60.0, TS)), events);
+        assertEquals(List.of(raised(1, AlarmCondition.HIGH, 60)), events);
     }
 
     @Test
@@ -55,7 +55,7 @@ public class SensorAlarmStateTest {
 
         List<AlarmEvent> events = state.evaluate(reading(2, 25), THRESHOLD);
 
-        assertEquals(List.of(new AlarmCleared(SENSOR_ID, AlarmCondition.HIGH, TS)), events);
+        assertEquals(List.of(cleared(2, AlarmCondition.HIGH)), events);
     }
 
     @Test
@@ -65,7 +65,7 @@ public class SensorAlarmStateTest {
 
         List<AlarmEvent> events = state.evaluate(reading(1, Double.NaN), THRESHOLD);
 
-        assertEquals(List.of(new AlarmRaised(SENSOR_ID, AlarmCondition.INVALID, Double.NaN, TS)), events);
+        assertEquals(List.of(raised(1, AlarmCondition.INVALID, Double.NaN)), events);
     }
 
     @Test
@@ -79,7 +79,7 @@ public class SensorAlarmStateTest {
 
         assertEquals(List.of(), events);
 
-        assertEquals(List.of(new AlarmRaised(SENSOR_ID, AlarmCondition.HIGH, 60.0, TS)),
+        assertEquals(List.of(raised(9, AlarmCondition.HIGH, 60)),
                 state.evaluate(reading(9, 60), THRESHOLD));
     }
 
@@ -92,8 +92,8 @@ public class SensorAlarmStateTest {
 
         List<AlarmEvent> events = state.evaluate(reading(2, -10), THRESHOLD);
 
-        assertEquals(List.of(new AlarmCleared(SENSOR_ID, AlarmCondition.HIGH, TS),
-                new AlarmRaised(SENSOR_ID, AlarmCondition.LOW, -10, TS)), events);
+        assertEquals(List.of(cleared(2, AlarmCondition.HIGH),
+                raised(2, AlarmCondition.LOW, -10)), events);
     }
 
     @Test
@@ -107,7 +107,7 @@ public class SensorAlarmStateTest {
 
         events = state.evaluate(reading(1, 60, TS.plusSeconds(11)), THRESHOLD);
 
-        assertEquals(List.of(new AlarmRaised(SENSOR_ID, AlarmCondition.HIGH, 60.0, TS.plusSeconds(11))), events);
+        assertEquals(List.of(raised(1, 1, AlarmCondition.HIGH, 60, TS.plusSeconds(11))), events);
     }
 
     @Test
@@ -131,7 +131,7 @@ public class SensorAlarmStateTest {
 
         events = state.evaluate(reading(1, 60, TS.plusSeconds(10)), THRESHOLD);
 
-        assertEquals(List.of(new AlarmRaised(SENSOR_ID, AlarmCondition.HIGH, 60.0, TS.plusSeconds(10))), events);
+        assertEquals(List.of(raised(1, 1, AlarmCondition.HIGH, 60, TS.plusSeconds(10))), events);
     }
 
     @Test
@@ -167,7 +167,7 @@ public class SensorAlarmStateTest {
 
         events = state.evaluate(reading(2, 47.9), HYSTERESIS_THRESHOLD);
 
-        assertEquals(List.of(new AlarmCleared(SENSOR_ID, AlarmCondition.HIGH, TS)), events);
+        assertEquals(List.of(cleared(2, AlarmCondition.HIGH)), events);
     }
 
     @Test
@@ -203,7 +203,7 @@ public class SensorAlarmStateTest {
 
         events = state.evaluate(reading(2, 2.1), HYSTERESIS_THRESHOLD);
 
-        assertEquals(List.of(new AlarmCleared(SENSOR_ID, AlarmCondition.LOW, TS)), events);
+        assertEquals(List.of(cleared(2, AlarmCondition.LOW)), events);
     }
 
     @Test
@@ -215,7 +215,7 @@ public class SensorAlarmStateTest {
 
         events = state.evaluate(reading(2, 1), HYSTERESIS_THRESHOLD);
 
-        assertEquals(List.of(new AlarmCleared(SENSOR_ID, AlarmCondition.HIGH, TS)), events);
+        assertEquals(List.of(cleared(2, AlarmCondition.HIGH)), events);
     }
 
     @Test
@@ -227,7 +227,7 @@ public class SensorAlarmStateTest {
 
         events = state.evaluate(reading(2, 49), HYSTERESIS_THRESHOLD);
 
-        assertEquals(List.of(new AlarmCleared(SENSOR_ID, AlarmCondition.INVALID, TS)), events);
+        assertEquals(List.of(cleared(2, AlarmCondition.INVALID)), events);
     }
 
     @Test
@@ -239,7 +239,7 @@ public class SensorAlarmStateTest {
 
         events = state.evaluate(readingFromBoot(2, 1, 60), THRESHOLD);
 
-        assertEquals(List.of(new AlarmRaised(SENSOR_ID, AlarmCondition.HIGH, 60.0, TS)), events);
+        assertEquals(List.of(raised(2, 1, AlarmCondition.HIGH, 60, TS)), events);
     }
 
     @Test
@@ -263,7 +263,7 @@ public class SensorAlarmStateTest {
 
         events = state.evaluate(readingFromBoot(1, 1, 60, TS.plusSeconds(11)), THRESHOLD);
 
-        assertEquals(List.of(new AlarmRaised(SENSOR_ID, AlarmCondition.HIGH, 60, TS.plusSeconds(11))), events);
+        assertEquals(List.of(raised(1, 1, AlarmCondition.HIGH, 60, TS.plusSeconds(11))), events);
     }
 
     private Reading reading(long sequence, double value) {
@@ -284,5 +284,27 @@ public class SensorAlarmStateTest {
     private Reading readingFromBoot(long bootCounter, long sequence, double value, Instant timestamp) {
 
         return new Reading(SENSOR_ID, bootCounter, sequence, timestamp, value);
+    }
+
+    private AlarmRaised raised(long sequence, AlarmCondition condition, double value) {
+
+        return raised(1, sequence, condition, value, TS);
+    }
+
+    private AlarmCleared cleared(long sequence, AlarmCondition previousCondition) {
+
+        return cleared(1, sequence, previousCondition, TS);
+    }
+
+    private AlarmRaised raised(long bootCounter, long sequence, AlarmCondition condition, double value,
+            Instant timestamp) {
+
+        return new AlarmRaised(SENSOR_ID, bootCounter, sequence, condition, value, timestamp);
+    }
+
+    private AlarmCleared cleared(long bootCounter, long sequence, AlarmCondition previousCondition,
+            Instant timestamp) {
+
+        return new AlarmCleared(SENSOR_ID, bootCounter, sequence, previousCondition, timestamp);
     }
 }

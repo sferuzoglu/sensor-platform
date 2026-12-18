@@ -66,11 +66,14 @@ public class SensorAlarmState {
 
             if (condition != AlarmCondition.NORMAL) {
 
-                eventList.add(new AlarmCleared(sensorId, condition, reading.timestamp()));
+                eventList
+                        .add(new AlarmCleared(sensorId, reading.bootCounter(), reading.sequence(), condition,
+                                reading.timestamp()));
             }
             if (newCondition != AlarmCondition.NORMAL) {
 
-                eventList.add(new AlarmRaised(sensorId, newCondition, value, reading.timestamp()));
+                eventList.add(new AlarmRaised(sensorId, reading.bootCounter(), reading.sequence(), newCondition, value,
+                        reading.timestamp()));
             }
             condition = newCondition;
         }
