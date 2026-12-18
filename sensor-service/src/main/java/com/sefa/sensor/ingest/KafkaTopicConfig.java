@@ -27,7 +27,7 @@ public class KafkaTopicConfig {
     }
 
     @Bean
-    NewTopic sensorMeasurementsDLTTopic() {
+    NewTopic sensorMeasurementsDltTopic() {
         return TopicBuilder.name(SENSOR_MEASUREMENTS + "-dlt").partitions(3).replicas(1).build();
     }
 

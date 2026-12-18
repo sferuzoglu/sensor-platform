@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.testcontainers.kafka.KafkaContainer;
 
+import com.sefa.alarm.infrastructure.KafkaTopicConfig;
 import com.sefa.alarm.infrastructure.Measurement;
 
 @IntegrationTest
@@ -61,6 +62,21 @@ public class AlarmPipelineIntegrationTest {
         assertTrue(record.value().contains("\"type\":\"ALARM_RAISED\""), record.value());
         assertTrue(record.value().contains("\"condition\":\"INVALID\""), record.value());
         assertTrue(record.value().contains("\"value\":null"), record.value());
+    }
+
+    @Test
+    void malformed_measurement_goes_to_dead_letter_topic() throws Exception {
+
+        long sensorId = 103;
+        String key = String.valueOf(sensorId);
+
+        kafkaTemplate.send("sensor-measurements", key, "not a measurement")
+                .get(5, TimeUnit.SECONDS);
+
+        ConsumerRecord<String, String> record = firstRecordWithKey(KafkaTopicConfig.MEASUREMENTS_DLT, key);
+
+        assertEquals(key, record.key());
+        assertTrue(record.value().contains("not a measurement"), record.value());
     }
 
     private ConsumerRecord<String, String> firstRecordWithKey(String topic, String key) {
