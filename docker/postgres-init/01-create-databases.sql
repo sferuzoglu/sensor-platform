@@ -1,0 +1,2 @@
+CREATE DATABASE sensordb;
+CREATE DATABASE alarmdb;
