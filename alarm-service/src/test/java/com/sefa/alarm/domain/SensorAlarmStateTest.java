@@ -266,6 +266,41 @@ public class SensorAlarmStateTest {
         assertEquals(List.of(raised(1, 1, AlarmCondition.HIGH, 60, TS.plusSeconds(11))), events);
     }
 
+    @Test
+    void restored_state_rejects_stale_reading() {
+
+        SensorAlarmState state = SensorAlarmState.restore(SENSOR_ID, AlarmCondition.NORMAL, 1, 100, TS);
+
+        List<AlarmEvent> events = state.evaluate(reading(50, 60), THRESHOLD);
+
+        assertEquals(List.of(), events);
+    }
+
+    @Test
+    void restored_alarm_clears_on_normal_reading() {
+
+        SensorAlarmState state = SensorAlarmState.restore(SENSOR_ID, AlarmCondition.HIGH, 1, 100, TS);
+
+        List<AlarmEvent> events = state.evaluate(reading(101, 25), THRESHOLD);
+
+        assertEquals(List.of(cleared(101, AlarmCondition.HIGH)), events);
+    }
+
+    @Test
+    void restored_state_exposes_its_fields() {
+
+        long bootCounter = 7;
+        long sequence = 8;
+
+        SensorAlarmState state = SensorAlarmState.restore(SENSOR_ID, AlarmCondition.HIGH, bootCounter, sequence, TS);
+
+        assertEquals(SENSOR_ID, state.getSensorId());
+        assertEquals(AlarmCondition.HIGH, state.getCondition());
+        assertEquals(bootCounter, state.getLastBootCounter());
+        assertEquals(sequence, state.getLastSequence());
+        assertEquals(TS, state.getLastTimestamp());
+    }
+
     private Reading reading(long sequence, double value) {
 
         return reading(sequence, value, TS);

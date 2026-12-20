@@ -10,14 +10,24 @@ public class SensorAlarmState {
     private static final Duration SILENCE = Duration.ofSeconds(10);
 
     private final long sensorId;
-    private AlarmCondition condition = AlarmCondition.NORMAL;
-    private long lastSequence = -1;
-    private long lastBootCounter = -1;
+    private AlarmCondition condition;
+    private long lastSequence;
+    private long lastBootCounter;
     private Instant lastTimestamp;
 
     public SensorAlarmState(long sensorId) {
 
+        this(sensorId, AlarmCondition.NORMAL, -1, -1, null);
+    }
+
+    private SensorAlarmState(long sensorId, AlarmCondition condition, long lastBootCounter,
+            long lastSequence, Instant lastTimestamp) {
+
         this.sensorId = sensorId;
+        this.condition = condition;
+        this.lastSequence = lastSequence;
+        this.lastBootCounter = lastBootCounter;
+        this.lastTimestamp = lastTimestamp;
     }
 
     public List<AlarmEvent> evaluate(Reading reading, Threshold threshold) {
@@ -81,7 +91,29 @@ public class SensorAlarmState {
         return eventList;
     }
 
+    public static SensorAlarmState restore(long sensorId, AlarmCondition condition, long lastBootCounter,
+            long lastSequence, Instant lastTimestamp) {
+
+        return new SensorAlarmState(sensorId, condition, lastBootCounter, lastSequence, lastTimestamp);
+    }
+
     public long getSensorId() {
         return sensorId;
+    }
+
+    public AlarmCondition getCondition() {
+        return condition;
+    }
+
+    public long getLastBootCounter() {
+        return lastBootCounter;
+    }
+
+    public long getLastSequence() {
+        return lastSequence;
+    }
+
+    public Instant getLastTimestamp() {
+        return lastTimestamp;
     }
 }

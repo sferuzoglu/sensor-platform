@@ -3,6 +3,7 @@ package com.sefa.alarm.application;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.sefa.alarm.domain.AlarmEvent;
 import com.sefa.alarm.domain.Reading;
@@ -26,6 +27,7 @@ public class AlarmEvaluationService {
 
     }
 
+    @Transactional
     public void handle(Reading reading) {
 
         SensorAlarmState state = repository.findOrCreate(reading.sensorId());

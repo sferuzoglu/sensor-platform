@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -19,6 +20,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.testcontainers.kafka.KafkaContainer;
 
+import com.sefa.alarm.domain.AlarmCondition;
+import com.sefa.alarm.domain.SensorAlarmState;
+import com.sefa.alarm.infrastructure.AlarmStateEntity;
+import com.sefa.alarm.infrastructure.AlarmStateJpaRepository;
 import com.sefa.alarm.infrastructure.KafkaTopicConfig;
 import com.sefa.alarm.infrastructure.Measurement;
 
@@ -32,6 +37,9 @@ public class AlarmPipelineIntegrationTest {
 
     @Autowired
     private KafkaContainer kafka;
+
+    @Autowired
+    private AlarmStateJpaRepository repository;
 
     @Test
     void high_measurement_produces_alarm_raised_event() throws Exception {
@@ -77,6 +85,36 @@ public class AlarmPipelineIntegrationTest {
 
         assertEquals(key, record.key());
         assertTrue(record.value().contains("not a measurement"), record.value());
+    }
+
+    @Test
+    void measurement_state_is_persisted() throws Exception {
+
+        long sensorId = 104;
+        String key = String.valueOf(sensorId);
+
+        kafkaTemplate.send("sensor-measurements", key, new Measurement(sensorId, 6, 7, TS, 60)).get(5,
+                TimeUnit.SECONDS);
+
+        firstRecordWithKey("sensor-alarms", key);
+
+        Instant deadline = Instant.now().plusSeconds(5);
+        Optional<AlarmStateEntity> entityOpt = repository.findById(sensorId);
+
+        while (entityOpt.isEmpty() && Instant.now().isBefore(deadline)) {
+            Thread.sleep(100);
+            entityOpt = repository.findById(sensorId);
+        }
+
+        AlarmStateEntity entity = entityOpt.orElseThrow();
+
+        SensorAlarmState domain = entity.toDomain();
+
+        assertEquals(sensorId, domain.getSensorId());
+        assertEquals(AlarmCondition.HIGH, domain.getCondition());
+        assertEquals(6, domain.getLastBootCounter());
+        assertEquals(7, domain.getLastSequence());
+        assertEquals(TS, domain.getLastTimestamp());
     }
 
     private ConsumerRecord<String, String> firstRecordWithKey(String topic, String key) {
