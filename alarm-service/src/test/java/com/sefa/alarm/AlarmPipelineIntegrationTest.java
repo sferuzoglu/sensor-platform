@@ -7,7 +7,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -98,15 +97,7 @@ public class AlarmPipelineIntegrationTest {
 
         firstRecordWithKey("sensor-alarms", key);
 
-        Instant deadline = Instant.now().plusSeconds(5);
-        Optional<AlarmStateEntity> entityOpt = repository.findById(sensorId);
-
-        while (entityOpt.isEmpty() && Instant.now().isBefore(deadline)) {
-            Thread.sleep(100);
-            entityOpt = repository.findById(sensorId);
-        }
-
-        AlarmStateEntity entity = entityOpt.orElseThrow();
+        AlarmStateEntity entity = repository.findById(sensorId).orElseThrow();
 
         SensorAlarmState domain = entity.toDomain();
 

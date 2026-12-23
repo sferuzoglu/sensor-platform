@@ -8,7 +8,7 @@ Sensörler arayüzden eklenir, listelenir, pasifleştirilir ve silinir. Sensörl
 | Katman | Kullanılanlar |
 |---|---|
 | Backend | Java 21, Spring Boot 4, Spring Data JPA (Hibernate), Bean Validation, Spring Boot Actuator, Netty (UDP) |
-| Veritabanı | PostgreSQL 16, Flyway, Redis 7 (son durum) |
+| Veritabanı | PostgreSQL 16 (servis başına ayrı veritabanı), Flyway, Redis 7 (son durum) |
 | Mesajlaşma | Apache Kafka 4 (KRaft), Spring Kafka |
 | Test | JUnit 5, Mockito, Testcontainers, MockMvc |
 | Frontend | React 19, TypeScript, Vite, MUI |
@@ -21,6 +21,7 @@ Sensörler arayüzden eklenir, listelenir, pasifleştirilir ve silinir. Sensörl
 ├─ simulator/           UDP sensör simülatörü (tek dosya, bağımlılıksız)
 ├─ docs/protocol.md     Sensör UDP protokolü (ICD)
 ├─ docs/events.md       Alarm olayları sözleşmesi (Kafka)
+├─ docker/postgres-init/ İlk kurulumda veritabanlarını oluşturan SQL
 ├─ sensor.http          Elle API testleri (VS Code REST Client)
 ├─ sensor-service/      Spring Boot REST API + UDP veri alımı
 ├─ alarm-service/       Kafka'dan ölçüm okuyup alarm üreten servis
@@ -39,6 +40,12 @@ docker compose up -d --build
 cd frontend
 npm install
 npm run dev
+```
+
+Veritabanları (`sensordb`, `alarmdb`), PostgreSQL ilk kez boş bir volume ile başladığında `docker/postgres-init/` altındaki script ile oluşturulur. Bu script'ten önce oluşturulmuş bir `pgdata` volume'unda `alarmdb` bir kez elle oluşturulmalıdır:
+
+```bash
+docker compose exec postgres psql -U sensor -d sensordb -c "CREATE DATABASE alarmdb"
 ```
 
 **Seçenek B: Backend yerelde** (geliştirme için; gereksinimler: JDK 21, Maven, Node.js, Docker)
@@ -124,7 +131,8 @@ $udp.Send($p, $p.Length, "localhost", 9876)
 - **Sıra kontrolü ve yazma tek adımda.** Son ölçüm Redis'te sensör başına bir hash olarak tutulur. `(bootCounter, sequence)` karşılaştırması, yazma ve TTL bir Lua script'iyle Redis içinde atomik olarak yapılır; böylece eski, tekrar eden ya da sırası karışmış paketler, birden fazla servis örneğinde bile güncel değerin üzerine yazamaz. Yeniden başlayan bir sensör, açılış sayacı arttığı için beklemeden kabul edilir. 10 saniyelik TTL "sessiz sensör" durumunu belirler ve sayaç taşımayan sürüm 1 sensörleri için yeniden başlamayı kabul eden yedek mekanizma olarak kalır.
 - **Protokol sürümlemesi.** Sahadaki sensörler aynı anda güncellenemeyeceği için alıcı iki sürümü birlikte kabul eder. Sürüm 1 paketi çözülürken `bootCounter = 0` atanarak sürüm 2 ile aynı iç modele çevrilir (upcasting); uygulamanın geri kalanı tek bir modelle çalışır. Sürüm 2 sayaçları 1'den başladığı için aynı sensörün eski sürüm 1 paketleri yeni paketlerin önüne geçemez. Her iki sürüm de ICD'deki örnek paketlere karşı test edilir.
 - **Ölçümler Kafka üzerinden dağıtılır.** UDP'den gelen ölçüm çözüldükten sonra `sensor-measurements` topic'ine yazılır; Redis'e son değeri yazma işi bu topic'i okuyan bir tüketiciye taşındığı için ağ thread'i Redis'i beklemez. Mesaj anahtarı `sensorId` olduğundan bir sensörün ölçümleri her zaman aynı partition'a düşer ve sırası korunur. Çözülemeyen mesajlar (poison pill) birkaç denemeden sonra, onları okuyamayan servise ait bir dead letter topic'e olduğu gibi aktarılır (sensör servisi: `sensor-measurements-dlt`, alarm servisi: `sensor-measurements-alarm-service-dlt`); tüketici takılıp kalmaz ve her servis kendi hatalı mesajlarını ayrı görür. Topic'ler otomatik oluşturulmaz, kodda tanımlanır.
-- **Alarm olayları sözleşmeyle yayınlanır.** Alarm servisi domain olaylarını doğrudan serileştirmez; sınırda sözleşmedeki ([docs/events.md](docs/events.md)) mesajlara çevirir, böylece domain'deki bir isim değişikliği sözleşmeyi sessizce değiştiremez. Her olayın kimliği, ona yol açan ölçümden deterministik olarak üretilir (`sensorId-bootCounter-sequence-type`); aynı ölçüm yeniden işlendiğinde aynı kimlik oluşur ve tüketiciler tekrarları ayıklayabilir. Anahtar `sensorId` olduğundan bir sensörün olayları sırasıyla okunur. Gönderim sonucu beklenir; başarısız gönderim, ölçümün yeniden denenmesine yol açar.
+- **Alarm olayları sözleşmeyle yayınlanır.** Alarm servisi domain olaylarını doğrudan serileştirmez; sınırda sözleşmedeki ([docs/events.md](docs/events.md)) mesajlara çevirir, böylece domain'deki bir isim değişikliği sözleşmeyi sessizce değiştiremez. Her olayın kimliği, ona yol açan ölçümden deterministik olarak üretilir (`sensorId-bootCounter-sequence-type`); aynı ölçüm yeniden işlendiğinde aynı kimlik oluşur ve tüketiciler tekrarları ayıklayabilir. Anahtar `sensorId` olduğundan bir sensörün olayları sırasıyla okunur.
+- **Alarm durumu ve olaylar tek transaction'da (transactional outbox).** Alarm durumu PostgreSQL'de (`alarmdb`) tutulur; servis yeniden başlasa da açık alarmlar unutulmaz. Olay Kafka'ya doğrudan gönderilmez: durum güncellemesiyle aynı transaction'da bir `outbox` tablosuna yazılır, ayrı bir zamanlanmış görev (`OutboxRelay`) bu satırları sırayla Kafka'ya taşır. Böylece "durum kaydedildi ama olay kayboldu" ya da "olay yayınlandı ama durum kaydedilmedi" durumları oluşamaz. Kafka'dan yeniden teslim edilen bir ölçüm, kalıcı durum sayesinde eski sayılır ve yeni olay üretmez. Yayıncı, mevcut bir transaction olmadan çağrılırsa hata verir (`Propagation.MANDATORY`).
 - **Alarm servisi ayrı bir bounded context.** Alarm servisi, sensör servisinin sınıflarını kullanmaz; yalnızca Kafka'daki mesaj sözleşmesini bilir. Gelen mesaj sınırda kendi `Reading` modeline çevrilir (anti-corruption layer). Alarm kuralları framework'ten bağımsız bir domain sınıfında (`SensorAlarmState`) yaşar ve birim testleriyle (TDD) geliştirildi; Kafka, depolama ve yayın işleri port/adapter ayrımıyla domain'in dışında tutulur. Alarm yalnızca durum değiştiğinde olay üretir (`AlarmRaised`, `AlarmCleared`); tekrar eden ve sırası karışmış ölçümler, sensör servisindeki kuralla aynı şekilde `(bootCounter, sequence)` karşılaştırmasıyla elenir.
 - **Histerezis ile alarm dalgalanması önlenir.** Değer eşiğin hemen çevresinde gezinirken alarmın sürekli açılıp kapanmaması (flapping) için alarm, eşik aşıldığında açılır ama ancak değer histerezis bandının dışına çıktığında kapanır (ör. üst eşik 50, histerezis 1 ise alarm 49'un altında kapanır). Histerezis eşikle birlikte tek bir değer nesnesinde (`Threshold`) tutulur ve bant genişliğinin yarısından küçük olmak zorundadır; sınır değerleri testlerle sabitlenmiştir.
 - **Sessizlik kuralı olay zamanıyla ölçülür.** ICD'deki yedek kural ("son kabul edilen ölçümden 10 saniye sonra sıralamaya bakılmadan kabul edilir"), alarm servisinde ölçümlerin kendi zaman damgalarına göre uygulanır. Böylece servis kapalıyken biriken mesajlar sonradan hızla işlenirken kural yanlış tetiklenmez ve testler saat taklidine gerek duymaz. Sınır değeri (tam 10 saniye) testle sabitlenmiştir.
@@ -135,8 +143,10 @@ $udp.Send($p, $p.Length, "localhost", 9876)
 
 - **UDP ile gelen `sensorId` doğrulanmıyor.** Veritabanında olmayan ya da pasif bir sensörün verisi de kabul ediliyor.
 - **Arayüz son değeri 2 saniyede bir sorgulayarak (polling) alıyor.** WebSocket aşamasında sunucudan itme (push) yöntemine geçilecek.
-- **Alarm durumu bellekte tutuluyor.** Alarm servisi yeniden başlarsa sensörlerin alarm durumu kaybolur; o sırada açık olan bir alarm için `AlarmCleared` olayı hiç üretilmeyebilir. Kalıcı durum sonraki adımda ele alınacak.
-- **Yayın başarısız olursa alarm olayı kaybolabilir.** Alarm servisi olayı, alarm durumunu güncelledikten sonra yayınlar. Yayın başarısız olduğunda ölçüm Kafka'dan yeniden teslim edilir, ama durum zaten ilerlemiş olduğu için olay yeniden üretilmez; sözleşmedeki "en az bir kez" garantisi bu durumda sağlanmaz. Durum güncellemesi ile yayını birlikte kalıcı hale getirmek (transactional outbox) kalıcı durum adımında ele alınacak.
+- **Outbox taşıyıcısı tek örnek için tasarlandı.** Birden fazla alarm-service örneği aynı anda çalışırsa taşıyıcılar aynı satırları birlikte gönderebilir; tekrarlar `eventId` ile ayıklanabilir ama bir sensörün olaylarının sırası bozulabilir.
+- **Gönderilemeyen bir olay bütün olayları bekletir.** Sıra korunsun diye taşıyıcı ilk hatada durur. Kafka'ya ulaşılamadığında doğru davranış budur; tek bir olay kalıcı olarak gönderilemezse ise bütün sensörlerin olayları durur. Yalnızca o sensörü bekletmek ya da olayı birkaç denemeden sonra ayrı bir duruma almak ileride eklenebilir.
+- **Outbox tablosu temizlenmiyor.** Yayınlanan satırlar `published_at` ile işaretlenip tabloda kalır; eski satırları silen bir görev yok.
+- **İki servis aynı PostgreSQL sunucusunu ve kullanıcısını paylaşıyor.** Veriler ayrı veritabanlarında, ama sunucu ortak bir hata noktası; her servisin yalnızca kendi veritabanına erişebilen ayrı bir kullanıcısı da yok.
 - **Eşik sabit.** Tüm sensörler için tek bir eşik (0–50, histerezis 1) kodda tanımlı; sensör tipine göre eşik henüz yok.
 - **Sessizlik iki serviste farklı saatle ölçülüyor.** Sensör servisi sessizliği Redis TTL'iyle (alıcının saatiyle), alarm servisi ölçümlerin zaman damgasıyla ölçer. Bu fark yalnızca sessizlik kuralının devreye girdiği yedek durumlarda (sürüm 1 sensörleri, açılış sayacı sıfırlanmış sensörler) önemlidir: Kafka'daki birikmiş mesajlar sonradan işlenirken iki servis böyle bir sensör hakkında farklı karar verebilir.
 - **Yedek durumlarda sensör saatine güveniliyor.** Sürüm 2 sensörlerinde yeniden başlama açılış sayacıyla algılanır. Ancak sürüm 1 sensörlerinde ya da açılış sayacı sıfırlanmış sensörlerde alarm servisi yeniden başlamayı sessizlik kuralıyla, yani ölçümlerin zaman damgasıyla algılar; böyle bir sensörün saati geri giderse sensörün ölçümleri, sıra numarası eski değeri geçene kadar atılır.
@@ -154,7 +164,7 @@ $udp.Send($p, $p.Length, "localhost", 9876)
 - [x] Alarmlarda histerezis
 - [x] Sensör protokolü sürüm 2: açılış sayacı, eski sürümle uyumluluk
 - [x] Alarm olaylarının Kafka'ya yayını
-- [ ] Kalıcı alarm durumu, transactional outbox
+- [x] Kalıcı alarm durumu, transactional outbox
 - [ ] WebSocket ile canlı izleme ekranı
 - [ ] Elasticsearch ile sensör olaylarında arama
 - [ ] CI (GitHub Actions), SonarQube ile kod kalitesi analizi

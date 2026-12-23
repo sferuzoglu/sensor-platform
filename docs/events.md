@@ -97,7 +97,9 @@ Her iki tip de aynı topic'e yazılır; tüketici olayın tipini `type` alanınd
 
 - **Yedek durumlarda kimlik tekrar edebilir.** Sürüm 1 sensörlerinde `bootCounter` hep `0`'dır; açılış sayacı sıfırlanmış bir sürüm 2 sensörü de `1`'den yeniden başlar. Böyle bir sensör yeniden başladıktan sonra aynı `(bootCounter, sequence)` çifti, dolayısıyla aynı `eventId` farklı bir gerçek olay için yeniden üretilebilir. Tüketicilerin tekrar ayıklarken kimlikleri **sınırlı bir süre** (ör. birkaç dakika) hatırlaması önerilir: yeniden teslimler genellikle saniyeler içinde olur, bir sensörün yeniden başlayıp aynı sıra numarasına ulaşması ise daha uzun sürer.
 
-- **Yayın başarısız olursa olay kaybolabilir (geçici).** alarm-service, ölçümü değerlendirip alarm durumunu güncelledikten **sonra** olayı yayınlar. Yayın başarısız olduğunda ölçüm Kafka'dan yeniden teslim edilir, ancak alarm durumu zaten ilerlemiş olduğundan ölçüm eski sayılır ve olay yeniden üretilmez. Bu durumda en az bir kez teslim garantisi sağlanmaz. Durum güncellemesi ile olay yayınının birlikte kalıcı hale getirilmesi (transactional outbox) kalıcı alarm durumu adımında ele alınacaktır.
+- **Olaylar kısa bir gecikmeyle yayınlanır.** alarm-service olayı, alarm durumuyla aynı veritabanı transaction'ında bir outbox tablosuna yazar; ayrı bir görev bu tabloyu yaklaşık yarım saniyede bir okuyup olayları sırayla Kafka'ya taşır. Bu yüzden bir olay, ona yol açan ölçümden yarım saniyeye kadar sonra görünebilir.
+- **Tekrar teslim olağan bir durumdur.** Taşıyıcı görev bir olayı Kafka'ya gönderip "gönderildi" olarak işaretleyemeden durursa, olay bir sonraki çalışmada aynı `eventId` ile yeniden yayınlanır.
+- **Bir olay gönderilemezse sonraki olaylar da bekler.** Sıra garantisini korumak için taşıyıcı görev, gönderemediği ilk olayda durur ve bir sonraki çalışmada aynı olaydan devam eder. Kafka'ya ulaşılamadığında bu doğru davranıştır; tek bir olayın kalıcı olarak gönderilememesi ise bütün sensörlerin olaylarını durdurur.
 
 ## 7. Sürüm politikası
 
